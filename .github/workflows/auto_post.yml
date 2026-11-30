@@ -14,6 +14,11 @@ on:
     - cron: '30 13 * * *'  # 22:30 JST
   workflow_dispatch:
 
+# 投稿の実行が重ならないよう順番に流す（セール時は1回30分ほどかかるため）
+concurrency:
+  group: rakuten-room-post
+  cancel-in-progress: false
+
 jobs:
   post:
     runs-on: ubuntu-24.04
@@ -72,11 +77,28 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/posted_items.json || true
-          [ -f data/post_state.json ] && git add data/post_state.json || true
-          git diff --staged --quiet || git commit -m "投稿履歴更新 $(date +'%Y-%m-%d %H:%M')"
-          git pull --rebase origin main
-          git push
+          cp data/posted_items.json /tmp/posted_local.json 2>/dev/null || true
+          cp data/post_state.json /tmp/state_local.json 2>/dev/null || true
+          # 他の実行と保存がぶつかっても失敗しないよう、リモートの記録と結合してから push する（3回まで）
+          for i in 1 2 3; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            python3 - <<'PY'
+          import json, os
+          def load(p):
+              try: return json.load(open(p))
+              except Exception: return {}
+          merged = load("data/posted_items.json"); merged.update(load("/tmp/posted_local.json"))
+          json.dump(merged, open("data/posted_items.json", "w"), ensure_ascii=False, indent=2)
+          if os.path.exists("/tmp/state_local.json"):
+              json.dump(load("/tmp/state_local.json"), open("data/post_state.json", "w"), ensure_ascii=False, indent=2)
+          PY
+            git add data/posted_items.json
+            [ -f data/post_state.json ] && git add data/post_state.json || true
+            git diff --staged --quiet && break
+            git commit -q -m "投稿履歴更新 $(date +'%Y-%m-%d %H:%M')"
+            git push -q && break
+            sleep 15
+          done
 
       - name: ログをアップロード（確認用）
         if: always()
