@@ -118,7 +118,7 @@ def match_theme(row: dict, theme: dict) -> bool:
 
 
 JUDGE_FILE = BASE / "data" / "collection_judgements.json"
-JUDGE_MODEL = "claude-haiku-4-5-20251001"
+JUDGE_MODEL = "claude-haiku-5-5"
 
 
 def judge_with_ai(theme: dict, rows: list[dict], cache: dict) -> list[dict]:
@@ -143,8 +143,10 @@ def judge_with_ai(theme: dict, rows: list[dict], cache: dict) -> list[dict]:
 
 出力はJSON配列のみ（例: [true,false,...]）。要素数は{len(batch)}個。"""
         try:
-            msg = client.messages.create(model=JUDGE_MODEL, max_tokens=400, messages=[{"role": "user", "content": prompt}])
-            text = msg.content[0].text
+            # Haiku 5.5 は考える分も max_tokens に数え、応答の先頭が thinking ブロックになることがある
+            msg = client.messages.create(model=JUDGE_MODEL, max_tokens=4000, output_config={"effort": "low"},
+                                         messages=[{"role": "user", "content": prompt}])
+            text = "".join(b.text for b in msg.content if b.type == "text")
             verdicts = json.loads(text[text.index("["): text.rindex("]") + 1])
             if len(verdicts) != len(batch):
                 raise ValueError(f"件数が合いません {len(verdicts)}/{len(batch)}")

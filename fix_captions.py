@@ -184,11 +184,14 @@ def generate_caption(collect: dict, caption_cfg: dict) -> str:
 
     try:
         message = client.messages.create(
-            model="claude-haiku-4-5-20251001",
-            max_tokens=512,
+            model="claude-haiku-5-5",
+            max_tokens=4000,  # 考える分も含む（Haiku 5.5）
+            output_config={"effort": "low"},
             messages=[{"role": "user", "content": prompt}],
         )
-        caption = message.content[0].text.strip()
+        caption = "".join(b.text for b in message.content if b.type == "text").strip()
+        if not caption:
+            raise ValueError(f"本文が空でした（stop_reason={message.stop_reason}）")
         logger.info(f"[キャプション生成] {name[:30]}... → {len(caption)}文字")
         return caption
     except Exception as e:
